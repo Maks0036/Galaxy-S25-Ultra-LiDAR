@@ -6,8 +6,6 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
 
     steps:
     - name: Checkout code
@@ -24,14 +22,16 @@ jobs:
       with:
         packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v3
+
     - name: Download 3D Model
       run: |
         New-Item -ItemType Directory -Force .\build\generated\depthAssets | Out-Null
         curl.exe -L --fail --connect-timeout 15 --progress-bar "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/f7421df/onnx/model.onnx" -o ".\build\generated\depthAssets\depth_anything_v2_small.onnx"
 
-    - name: Run Gradle Assemble Debug
-      run: |
-        .\gradlew.bat assembleDebug --no-daemon
+    - name: Build APK with Gradle
+      run: gradle assembleDebug --no-daemon
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
