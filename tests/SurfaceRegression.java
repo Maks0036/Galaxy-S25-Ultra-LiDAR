@@ -323,8 +323,49 @@ public final class SurfaceRegression {
         require(Math.abs(SurfaceMesh.area(filled)-.01)<1e-6,"hole repair must not extend beyond the outer square");
         require(HoleFill.fillInterior(filled).length==filled.length,"hole repair is idempotent");
     }
+    private static void retopology(){
+        float[] mesh=new float[8*24];int at=0;
+        for(int y=0;y<3;y++)for(int x=0;x<3;x++){
+            if(x==1&&y==1)continue;
+            int[][] tri={{0,0},{1,0},{1,1},{0,0},{1,1},{0,1}};
+            for(int[] d:tri){mesh[at++]=(x+d[0])*.012f;mesh[at++]=(y+d[1])*.012f;mesh[at++]=0;mesh[at++]=1;}
+        }
+        float[] out=FinalRetopology.build(mesh,value->{});
+        require(out.length>0,"retopology must generate a new mesh");
+        java.util.HashMap<String,Integer> edges=new java.util.HashMap<>();
+        for(int i=0;i<out.length;i+=12)for(int j=0;j<3;j++){
+            String a=SeamJoin.id(SeamJoin.v(out,i+j*4)),b=SeamJoin.id(SeamJoin.v(out,i+(j+1)%3*4));
+            String key=a.compareTo(b)<0?a+"/"+b:b+"/"+a;edges.merge(key,1,Integer::sum);
+        }
+        for(int n:edges.values())require(n==2,"volume reconstruction must produce a closed mesh");
+    }
+    private static void freeSpaceRegression(){
+        FreeSpaceMap map=new FreeSpaceMap();
+        float[] falseEdge={.001f,.001f,-.401f},validEdge={.060f,.001f,-.401f};
+        for(int i=0;i<3;i++){
+            float[] camera={i*.022f,0,0};
+            float[] hit={camera[0]+(falseEdge[0]-camera[0])*1.5f,.0015f,-.6015f};
+            map.observe(camera,new float[][]{hit},new boolean[]{true},1L+i*300_000_000L,p->true);
+            if(i<2)require(!map.empty(falseEdge),"single or double rear observation cannot erase geometry");
+        }
+        require(map.empty(falseEdge)&&!map.empty(validEdge),"consistent rear rays remove only the false edge");
+        float[] mesh={.001f,.001f,-.401f,1,.009f,.001f,-.401f,1,.001f,.008f,-.401f,1};
+        require(map.snapshot().trim(mesh,new float[]{1,1,1}).mesh.length==0,"green face in proven free space cannot survive");
+        require(!FreeSpaceMap.crosses(new float[]{0,0,0},new float[]{0,0,-.6f},validEdge,.008f),"off-axis foreground must not reject background");
+        float[] large={.001f,.001f,-.401f,1,.060f,.001f,-.401f,1,.001f,.060f,-.401f,1};
+        FreeSpaceMap.Trim partial=map.snapshot().trim(large,new float[]{1,1,1});
+        require(partial.mesh.length>0&&partial.coverage.length==partial.mesh.length/4,"local clipping retains the measured part");
+        for(int i=0;i<partial.mesh.length;i+=12)require(!map.snapshot().intersects(partial.mesh,i),"clipped faces avoid known free space");
+        for(int i=0;i<3;i++)map.observe(new float[]{i*.022f,0,0},new float[][]{falseEdge},new boolean[]{true},1_200_000_001L+i*300_000_000L,p->true);
+        require(!map.empty(falseEdge),"independent new hits can restore an incorrectly carved cell");
+        int[] farData=new int[468];
+        for(int y=0;y<8;y++)for(int x=0;x<8;x++)farData[(y*13+x)*4+1]=1200;
+        DepthFrame far=DepthFrame.decode(new int[]{13,9},farData,1);
+        require(DepthQuality.inspect(far,200,850,45).valid==0,"distant returns excluded from geometry");
+        require(FreeSpaceMap.reliable(far,DepthQuality.inspect(far,200,1800,45),27),"distant wall remains usable for free-space evidence");
+    }
     public static void main(String[] args) {
-        optics();extrinsics();persistentPlane();foreground();coverage();incremental();planarRescan();texture();meshUnify();coverageQuality();protectedMesh();internalHole();textureCompletion();detailAndSpikes();waveRegression();branchedHoles();
+        optics();extrinsics();persistentPlane();foreground();coverage();incremental();planarRescan();texture();meshUnify();coverageQuality();protectedMesh();internalHole();textureCompletion();detailAndSpikes();waveRegression();branchedHoles();retopology();freeSpaceRegression();
         System.out.println("Surface regression checks passed");
     }
 }
